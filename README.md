@@ -35,6 +35,39 @@ flowchart LR
 See [docs/WELL-ARCHITECTED.md](docs/WELL-ARCHITECTED.md) for how each control
 maps to Well-Architected best practices and NIST 800-53 controls.
 
+## Repository layout
+
+The root module wires together six local child modules. Each has its own
+README with inputs and outputs.
+
+```text
+.
+├── main.tf              # composes the modules below
+├── variables.tf         # all user-facing inputs
+├── outputs.tf
+├── providers.tf / versions.tf / backend.tf / data.tf / locals.tf
+└── modules/
+    ├── kms/             # logs + data CMKs, partition-aware key policies
+    ├── network/         # VPC, subnets, NAT, flow logs, VPC endpoints
+    ├── edge/            # ALB, WAF, ALB log bucket, optional Route 53 alias
+    ├── ecs/             # cluster, service, task definition, autoscaling, ECS Exec
+    ├── cache/           # ElastiCache for Valkey, IAM-auth users
+    └── monitoring/      # SNS topic and CloudWatch alarms
+```
+
+| Module | Depends on | Notes |
+|--------|------------|-------|
+| [kms](modules/kms) | none | Keys every other module encrypts with |
+| [network](modules/network) | kms | |
+| [edge](modules/edge) | network, kms | |
+| [ecs](modules/ecs) | network, edge, kms | Has no dependency on a data store; extra egress rules, IAM statements and environment variables are passed in |
+| [cache](modules/cache) | network, ecs (client SG), kms | Optional (`enable_cache`); its `iam_connect_statement` output feeds the ECS module |
+| [monitoring](modules/monitoring) | edge, ecs, cache, kms | |
+
+The child modules work on their own too. For example, to run a second
+service in the same VPC, call `./modules/ecs` again with a different `name`
+and target group.
+
 ## Changes from the 2018 version
 
 The original repo had two parallel Terraform 0.11 stacks (`schema/` and
@@ -132,10 +165,10 @@ protocol and health check to HTTPS.
 | `log_retention_days` | Default 365; lower it for non-production |
 | Tags | `Project`, `Environment`, `ManagedBy`, plus anything in `tags`, are applied to every resource and propagated to tasks for cost allocation |
 
-## Modules
+## Upstream modules
 
-Built on [terraform-aws-modules](https://github.com/terraform-aws-modules) from
-the public Terraform Registry, each pinned to an exact version:
+The child modules are built on [terraform-aws-modules](https://github.com/terraform-aws-modules)
+from the public Terraform Registry, each pinned to an exact version:
 
 | Module | Version |
 |--------|---------|

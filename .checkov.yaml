@@ -9,5 +9,5 @@ quiet: true
 skip-check:
   # Registry modules are pinned to exact versions. CKV_TF_1 requires git
   # sources pinned to a commit hash, which would mean giving up the Terraform
-  # Registry. Decision recorded in README > Modules.
+  # Registry. Decision recorded in README > Upstream modules.
   - CKV_TF_1

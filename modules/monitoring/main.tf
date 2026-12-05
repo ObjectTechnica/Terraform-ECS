@@ -2,9 +2,13 @@
 # Alarms -> KMS-encrypted SNS topic
 ################################################################################
 
+data "aws_partition" "current" {}
+
+data "aws_caller_identity" "current" {}
+
 resource "aws_sns_topic" "alarms" {
-  name              = "${local.name}-alarms"
-  kms_master_key_id = aws_kms_key.logs.arn
+  name              = "${var.name}-alarms"
+  kms_master_key_id = var.kms_key_arn
 }
 
 data "aws_iam_policy_document" "alarms_topic" {
@@ -15,13 +19,13 @@ data "aws_iam_policy_document" "alarms_topic" {
 
     principals {
       type        = "Service"
-      identifiers = ["cloudwatch.${local.dns_suffix}"]
+      identifiers = ["cloudwatch.${data.aws_partition.current.dns_suffix}"]
     }
 
     condition {
       test     = "StringEquals"
       variable = "aws:SourceAccount"
-      values   = [local.account_id]
+      values   = [data.aws_caller_identity.current.account_id]
     }
   }
 
@@ -61,22 +65,22 @@ locals {
   alarm_actions = [aws_sns_topic.alarms.arn]
 
   alb_dimensions = {
-    LoadBalancer = module.alb.arn_suffix
+    LoadBalancer = var.alb_arn_suffix
   }
 
   tg_dimensions = {
-    LoadBalancer = module.alb.arn_suffix
-    TargetGroup  = module.alb.target_groups["app"].arn_suffix
+    LoadBalancer = var.alb_arn_suffix
+    TargetGroup  = var.target_group_arn_suffix
   }
 
   ecs_dimensions = {
-    ClusterName = module.ecs_cluster.name
-    ServiceName = module.ecs_service.name
+    ClusterName = var.ecs_cluster_name
+    ServiceName = var.ecs_service_name
   }
 }
 
 resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
-  alarm_name          = "${local.name}-alb-5xx"
+  alarm_name          = "${var.name}-alb-5xx"
   alarm_description   = "The ALB itself is returning 5xx errors (no healthy targets, timeouts or misconfiguration)."
   namespace           = "AWS/ApplicationELB"
   metric_name         = "HTTPCode_ELB_5XX_Count"
@@ -93,7 +97,7 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "target_5xx" {
-  alarm_name          = "${local.name}-target-5xx"
+  alarm_name          = "${var.name}-target-5xx"
   alarm_description   = "The application is returning 5xx errors."
   namespace           = "AWS/ApplicationELB"
   metric_name         = "HTTPCode_Target_5XX_Count"
@@ -110,7 +114,7 @@ resource "aws_cloudwatch_metric_alarm" "target_5xx" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
-  alarm_name          = "${local.name}-unhealthy-targets"
+  alarm_name          = "${var.name}-unhealthy-targets"
   alarm_description   = "One or more ECS tasks are failing ALB health checks."
   namespace           = "AWS/ApplicationELB"
   metric_name         = "UnHealthyHostCount"
@@ -126,7 +130,7 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "target_latency_p99" {
-  alarm_name          = "${local.name}-target-latency-p99"
+  alarm_name          = "${var.name}-target-latency-p99"
   alarm_description   = "p99 target response time is above 2 seconds."
   namespace           = "AWS/ApplicationELB"
   metric_name         = "TargetResponseTime"
@@ -142,7 +146,7 @@ resource "aws_cloudwatch_metric_alarm" "target_latency_p99" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "ecs_cpu_high" {
-  alarm_name          = "${local.name}-ecs-cpu-high"
+  alarm_name          = "${var.name}-ecs-cpu-high"
   alarm_description   = "Service CPU has stayed high even with autoscaling; check max capacity."
   namespace           = "AWS/ECS"
   metric_name         = "CPUUtilization"
@@ -157,13 +161,13 @@ resource "aws_cloudwatch_metric_alarm" "ecs_cpu_high" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "cache_cpu_high" {
-  count = var.enable_cache ? var.cache_num_nodes : 0
+  count = length(var.cache_cluster_ids)
 
-  alarm_name          = "${local.name}-cache-${count.index + 1}-engine-cpu-high"
+  alarm_name          = "${var.name}-cache-${count.index + 1}-engine-cpu-high"
   alarm_description   = "Valkey engine CPU is high on a cache node."
   namespace           = "AWS/ElastiCache"
   metric_name         = "EngineCPUUtilization"
-  dimensions          = { CacheClusterId = format("%s-%03d", local.cache_replication_group_id, count.index + 1) }
+  dimensions          = { CacheClusterId = var.cache_cluster_ids[count.index] }
   statistic           = "Average"
   period              = 300
   evaluation_periods  = 3
@@ -174,13 +178,13 @@ resource "aws_cloudwatch_metric_alarm" "cache_cpu_high" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "cache_memory_high" {
-  count = var.enable_cache ? var.cache_num_nodes : 0
+  count = length(var.cache_cluster_ids)
 
-  alarm_name          = "${local.name}-cache-${count.index + 1}-memory-high"
+  alarm_name          = "${var.name}-cache-${count.index + 1}-memory-high"
   alarm_description   = "Valkey memory usage is high on a cache node; evictions likely."
   namespace           = "AWS/ElastiCache"
   metric_name         = "DatabaseMemoryUsagePercentage"
-  dimensions          = { CacheClusterId = format("%s-%03d", local.cache_replication_group_id, count.index + 1) }
+  dimensions          = { CacheClusterId = var.cache_cluster_ids[count.index] }
   statistic           = "Average"
   period              = 300
   evaluation_periods  = 3

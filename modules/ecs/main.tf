@@ -32,7 +32,7 @@ module "ecs_cluster" {
   source  = "terraform-aws-modules/ecs/aws//modules/cluster"
   version = "7.8.0"
 
-  name = local.name
+  name = var.name
 
   setting = [
     {
@@ -45,7 +45,7 @@ module "ecs_cluster" {
   # to a KMS-encrypted log group the module creates.
   configuration = {
     execute_command_configuration = {
-      kms_key_id = aws_kms_key.logs.arn
+      kms_key_id = var.logs_kms_key_arn
       logging    = "OVERRIDE"
       log_configuration = {
         cloud_watch_encryption_enabled = true
@@ -55,7 +55,7 @@ module "ecs_cluster" {
   }
 
   cloudwatch_log_group_retention_in_days = var.log_retention_days
-  cloudwatch_log_group_kms_key_id        = aws_kms_key.logs.arn
+  cloudwatch_log_group_kms_key_id        = var.logs_kms_key_arn
 
   # The service module creates its own task execution role.
   create_task_exec_iam_role = false
@@ -80,7 +80,7 @@ module "ecs_cluster" {
           }
 
           network_configuration = {
-            subnets = module.vpc.private_subnets
+            subnets = var.subnet_ids
           }
 
           storage_configuration = {
@@ -95,14 +95,14 @@ module "ecs_cluster" {
   node_iam_role_permissions_boundary           = var.iam_permissions_boundary_arn
 
   # Security group for Managed Instances hosts (created only in that mode).
-  vpc_id = module.vpc.vpc_id
+  vpc_id = var.vpc_id
   security_group_ingress_rules = {
     alb = {
       description                  = "Service port from the ALB"
       from_port                    = var.container_port
       to_port                      = var.container_port
       ip_protocol                  = "tcp"
-      referenced_security_group_id = module.alb.security_group_id
+      referenced_security_group_id = var.alb_security_group_id
     }
   }
   security_group_egress_rules = {
@@ -120,27 +120,21 @@ module "ecs_cluster" {
 # ECS service and task definition
 ################################################################################
 
-locals {
-  cache_replication_group_id = "${local.name}-cache"
+data "aws_partition" "current" {}
 
-  # elasticache:Connect for IAM authentication to the cache.
-  cache_connect_statement = var.enable_cache ? [
-    {
-      sid     = "ElastiCacheIamAuth"
-      actions = ["elasticache:Connect"]
-      resources = [
-        "arn:${local.partition}:elasticache:${local.region}:${local.account_id}:replicationgroup:${local.cache_replication_group_id}",
-        "arn:${local.partition}:elasticache:${local.region}:${local.account_id}:user:${local.cache_user_name}",
-      ]
-    },
-  ] : []
+locals {
+  partition = data.aws_partition.current.partition
+
+  # AWS doesn't support ECS Exec with a read-only root filesystem (the SSM
+  # agent needs to write), so turning on break-glass Exec makes it writable.
+  readonly_root_filesystem = var.enable_execute_command ? false : var.container_readonly_root_filesystem
 
   # ECS Exec needs to decrypt the session channel and write transcripts.
   exec_statements = var.enable_execute_command ? [
     {
       sid       = "EcsExecKms"
       actions   = ["kms:Decrypt"]
-      resources = [aws_kms_key.logs.arn]
+      resources = [var.logs_kms_key_arn]
     },
     {
       sid       = "EcsExecLogs"
@@ -154,15 +148,7 @@ locals {
     },
   ] : []
 
-  tasks_iam_statements = concat(local.cache_connect_statement, local.exec_statements)
-
-  cache_environment = var.enable_cache ? {
-    CACHE_HOST     = module.cache.replication_group_primary_endpoint_address
-    CACHE_PORT     = "6379"
-    CACHE_TLS      = "true"
-    CACHE_USERNAME = local.cache_user_name
-    CACHE_AUTH     = "iam"
-  } : {}
+  tasks_iam_statements = concat(var.additional_task_iam_statements, local.exec_statements)
 }
 
 module "ecs_service" {
@@ -173,7 +159,7 @@ module "ecs_service" {
   source  = "terraform-aws-modules/ecs/aws//modules/service"
   version = "7.8.0"
 
-  name        = local.name
+  name        = var.name
   cluster_arn = module.ecs_cluster.arn
 
   # Compute
@@ -217,14 +203,14 @@ module "ecs_service" {
   autoscaling_max_capacity = var.autoscaling_max_capacity
 
   container_definitions = {
-    (local.container_name) = {
+    (var.container_name) = {
       image     = var.container_image
       essential = true
       user      = var.container_user
 
       portMappings = [
         {
-          name          = local.container_name
+          name          = var.container_name
           containerPort = var.container_port
           hostPort      = var.container_port
           protocol      = "tcp"
@@ -242,7 +228,7 @@ module "ecs_service" {
       }
 
       environment = [
-        for k, v in merge(var.container_environment, local.cache_environment) : { name = k, value = v }
+        for k, v in merge(var.container_environment, var.additional_environment) : { name = k, value = v }
       ]
 
       secrets = [
@@ -253,20 +239,20 @@ module "ecs_service" {
       enable_cloudwatch_logging              = true
       create_cloudwatch_log_group            = true
       cloudwatch_log_group_retention_in_days = var.log_retention_days
-      cloudwatch_log_group_kms_key_id        = aws_kms_key.logs.arn
+      cloudwatch_log_group_kms_key_id        = var.logs_kms_key_arn
     }
   }
 
   load_balancer = {
     app = {
-      target_group_arn = module.alb.target_groups["app"].arn
-      container_name   = local.container_name
+      target_group_arn = var.target_group_arn
+      container_name   = var.container_name
       container_port   = var.container_port
     }
   }
 
   # Networking: private subnets only, no public IPs
-  subnet_ids       = module.vpc.private_subnets
+  subnet_ids       = var.subnet_ids
   assign_public_ip = false
 
   security_group_ingress_rules = {
@@ -275,7 +261,7 @@ module "ecs_service" {
       from_port                    = var.container_port
       to_port                      = var.container_port
       ip_protocol                  = "tcp"
-      referenced_security_group_id = module.alb.security_group_id
+      referenced_security_group_id = var.alb_security_group_id
     }
   }
 
@@ -289,15 +275,7 @@ module "ecs_service" {
         cidr_ipv4   = "0.0.0.0/0"
       }
     },
-    var.enable_cache ? {
-      cache = {
-        description                  = "Valkey (TLS) to the cache"
-        from_port                    = 6379
-        to_port                      = 6379
-        ip_protocol                  = "tcp"
-        referenced_security_group_id = module.cache.security_group_id
-      }
-    } : {},
+    var.additional_egress_rules,
   )
 
   # IAM: least-privilege roles, optional permissions boundary

@@ -2,18 +2,30 @@
 # VPC: 3-tier subnets across AZs, NAT per AZ, flow logs, locked-down defaults
 ################################################################################
 
+locals {
+  # Subnet layout inside var.vpc_cidr (/16):
+  #   private      /20 per AZ  (ECS tasks, interface endpoints)
+  #   public       /24 per AZ  (ALB, NAT gateways)
+  #   elasticache  /24 per AZ  (cache nodes)
+  private_subnets     = [for i, _ in var.azs : cidrsubnet(var.vpc_cidr, 4, i)]
+  public_subnets      = [for i, _ in var.azs : cidrsubnet(var.vpc_cidr, 8, 48 + i)]
+  elasticache_subnets = [for i, _ in var.azs : cidrsubnet(var.vpc_cidr, 8, 64 + i)]
+}
+
 module "vpc" {
   #checkov:skip=CKV2_AWS_12:Default security group is managed with no ingress or egress rules (manage_default_security_group).
+  #checkov:skip=CKV2_AWS_11:Flow logs are enabled (enable_flow_log = true); Checkov loses the link through nested modules.
+  #checkov:skip=CKV2_AWS_19:The EIPs are attached to the NAT gateways, not EC2 instances.
   source  = "terraform-aws-modules/vpc/aws"
   version = "6.9.0"
 
-  name = local.name
+  name = var.name
   cidr = var.vpc_cidr
-  azs  = local.azs
+  azs  = var.azs
 
   public_subnets      = local.public_subnets
   private_subnets     = local.private_subnets
-  elasticache_subnets = var.enable_cache ? local.elasticache_subnets : []
+  elasticache_subnets = var.create_elasticache_subnets ? local.elasticache_subnets : []
 
   # The ElastiCache module creates its own subnet group.
   create_elasticache_subnet_group = false
@@ -40,7 +52,7 @@ module "vpc" {
   create_flow_log_cloudwatch_log_group            = true
   create_flow_log_cloudwatch_iam_role             = true
   flow_log_cloudwatch_log_group_retention_in_days = var.log_retention_days
-  flow_log_cloudwatch_log_group_kms_key_id        = aws_kms_key.logs.arn
+  flow_log_cloudwatch_log_group_kms_key_id        = var.flow_log_kms_key_arn
   vpc_flow_log_permissions_boundary               = var.iam_permissions_boundary_arn
 }
 
@@ -49,14 +61,6 @@ module "vpc" {
 ################################################################################
 
 locals {
-  # ECS Managed Instances hosts also need the ECS agent and SSM endpoints.
-  managed_instances_endpoints = ["ecs", "ecs-agent", "ecs-telemetry", "ec2messages"]
-
-  interface_endpoints = var.enable_vpc_interface_endpoints ? distinct(concat(
-    var.vpc_interface_endpoints,
-    var.compute_mode == "MANAGED_INSTANCES" ? local.managed_instances_endpoints : [],
-  )) : []
-
   vpc_endpoints = merge(
     {
       # Gateway endpoint (no hourly charge). Also carries ECR image layers.
@@ -64,15 +68,15 @@ locals {
         service         = "s3"
         service_type    = "Gateway"
         route_table_ids = module.vpc.private_route_table_ids
-        tags            = { Name = "${local.name}-s3" }
+        tags            = { Name = "${var.name}-s3" }
       }
     },
     {
-      for svc in local.interface_endpoints : replace(svc, ".", "_") => {
+      for svc in var.interface_endpoints : replace(svc, ".", "_") => {
         service             = svc
         private_dns_enabled = true
         subnet_ids          = module.vpc.private_subnets
-        tags                = { Name = "${local.name}-${svc}" }
+        tags                = { Name = "${var.name}-${svc}" }
       }
     },
   )
@@ -85,8 +89,8 @@ module "vpc_endpoints" {
 
   vpc_id = module.vpc.vpc_id
 
-  create_security_group      = length(local.interface_endpoints) > 0
-  security_group_name_prefix = "${local.name}-vpce-"
+  create_security_group      = length(var.interface_endpoints) > 0
+  security_group_name_prefix = "${var.name}-vpce-"
   security_group_description = "HTTPS from inside the VPC to interface endpoints"
   security_group_rules = {
     ingress_https = {

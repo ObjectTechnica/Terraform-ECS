@@ -7,6 +7,19 @@
 #   data - application data at rest (ElastiCache)
 ################################################################################
 
+data "aws_partition" "current" {}
+
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+locals {
+  partition  = data.aws_partition.current.partition
+  dns_suffix = data.aws_partition.current.dns_suffix
+  account_id = data.aws_caller_identity.current.account_id
+  region     = data.aws_region.current.region
+}
+
 data "aws_iam_policy_document" "kms_logs" {
   #checkov:skip=CKV_AWS_109:Key policy. Resource "*" means this key only; access is delegated to IAM in the account.
   #checkov:skip=CKV_AWS_111:Key policy. Resource "*" means this key only; service principals are scoped by condition.
@@ -64,15 +77,15 @@ data "aws_iam_policy_document" "kms_logs" {
 }
 
 resource "aws_kms_key" "logs" {
-  description             = "${local.name} logs, ECS Exec sessions and alarm notifications"
+  description             = "${var.name} logs, ECS Exec sessions and alarm notifications"
   enable_key_rotation     = true
   rotation_period_in_days = 365
-  deletion_window_in_days = 30
+  deletion_window_in_days = var.deletion_window_in_days
   policy                  = data.aws_iam_policy_document.kms_logs.json
 }
 
 resource "aws_kms_alias" "logs" {
-  name          = "alias/${local.name}-logs"
+  name          = "alias/${var.name}-logs"
   target_key_id = aws_kms_key.logs.key_id
 }
 
@@ -95,14 +108,14 @@ data "aws_iam_policy_document" "kms_data" {
 # Key users are granted through IAM (account-root delegation). ElastiCache
 # creates its own grants with the deploying principal's credentials.
 resource "aws_kms_key" "data" {
-  description             = "${local.name} application data at rest"
+  description             = "${var.name} application data at rest"
   enable_key_rotation     = true
   rotation_period_in_days = 365
-  deletion_window_in_days = 30
+  deletion_window_in_days = var.deletion_window_in_days
   policy                  = data.aws_iam_policy_document.kms_data.json
 }
 
 resource "aws_kms_alias" "data" {
-  name          = "alias/${local.name}-data"
+  name          = "alias/${var.name}-data"
   target_key_id = aws_kms_key.data.key_id
 }

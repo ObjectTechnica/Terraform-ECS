@@ -5,8 +5,8 @@
 resource "aws_wafv2_web_acl" "this" {
   count = var.enable_waf ? 1 : 0
 
-  name        = local.name
-  description = "Edge protection for ${local.name}"
+  name        = var.name
+  description = "Edge protection for ${var.name}"
   scope       = "REGIONAL"
 
   default_action {
@@ -107,7 +107,7 @@ resource "aws_wafv2_web_acl" "this" {
 
   visibility_config {
     cloudwatch_metrics_enabled = true
-    metric_name                = local.name
+    metric_name                = var.name
     sampled_requests_enabled   = true
   }
 }
@@ -116,9 +116,9 @@ resource "aws_wafv2_web_acl" "this" {
 resource "aws_cloudwatch_log_group" "waf" {
   count = var.enable_waf ? 1 : 0
 
-  name              = "aws-waf-logs-${local.name}"
+  name              = "aws-waf-logs-${var.name}"
   retention_in_days = var.log_retention_days
-  kms_key_id        = aws_kms_key.logs.arn
+  kms_key_id        = var.logs_kms_key_arn
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "this" {

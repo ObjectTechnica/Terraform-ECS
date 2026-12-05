@@ -18,14 +18,14 @@ module "alb" {
   source  = "terraform-aws-modules/alb/aws"
   version = "10.5.1"
 
-  name               = local.name
+  name               = var.name
   load_balancer_type = "application"
-  internal           = var.alb_internal
+  internal           = var.internal
 
-  vpc_id  = module.vpc.vpc_id
-  subnets = var.alb_internal ? module.vpc.private_subnets : module.vpc.public_subnets
+  vpc_id  = var.vpc_id
+  subnets = var.subnet_ids
 
-  enable_deletion_protection = var.alb_deletion_protection
+  enable_deletion_protection = var.deletion_protection
   drop_invalid_header_fields = true
   desync_mitigation_mode     = "defensive"
   enable_http2               = true
@@ -45,7 +45,7 @@ module "alb" {
   # Egress: only to the tasks' port inside the VPC.
   security_group_ingress_rules = merge(
     {
-      for i, cidr in var.alb_ingress_cidrs : "https_${i}" => {
+      for i, cidr in var.ingress_cidrs : "https_${i}" => {
         description = "HTTPS from ${cidr}"
         from_port   = 443
         to_port     = 443
@@ -54,7 +54,7 @@ module "alb" {
       }
     },
     {
-      for i, cidr in var.alb_ingress_cidrs : "http_${i}" => {
+      for i, cidr in var.ingress_cidrs : "http_${i}" => {
         description = "HTTP from ${cidr} (redirected to HTTPS)"
         from_port   = 80
         to_port     = 80
@@ -67,10 +67,10 @@ module "alb" {
   security_group_egress_rules = {
     app = {
       description = "To ECS tasks"
-      from_port   = var.container_port
-      to_port     = var.container_port
+      from_port   = var.target_port
+      to_port     = var.target_port
       ip_protocol = "tcp"
-      cidr_ipv4   = module.vpc.vpc_cidr_block
+      cidr_ipv4   = var.vpc_cidr_block
     }
   }
 
@@ -89,7 +89,7 @@ module "alb" {
     https = {
       port            = 443
       protocol        = "HTTPS"
-      ssl_policy      = var.alb_ssl_policy
+      ssl_policy      = var.ssl_policy
       certificate_arn = var.certificate_arn
 
       forward = {
@@ -102,7 +102,7 @@ module "alb" {
     app = {
       name_prefix                       = "app-"
       protocol                          = "HTTP"
-      port                              = var.container_port
+      port                              = var.target_port
       target_type                       = "ip"
       deregistration_delay              = 30
       load_balancing_cross_zone_enabled = true

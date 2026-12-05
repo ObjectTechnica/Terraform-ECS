@@ -5,6 +5,8 @@
 # https://docs.aws.amazon.com/elasticloadbalancing/latest/application/enable-access-logging.html
 ################################################################################
 
+data "aws_caller_identity" "current" {}
+
 module "alb_logs_bucket" {
   #checkov:skip=CKV_AWS_145:ALB log delivery supports only SSE-S3 (AES256), not SSE-KMS.
   #checkov:skip=CKV_AWS_144:Cross-region replication isn't required for operational ALB logs (cost); versioning protects against deletion.
@@ -16,7 +18,7 @@ module "alb_logs_bucket" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.18.0"
 
-  bucket        = "${local.name}-alb-logs-${local.account_id}"
+  bucket        = "${var.name}-alb-logs-${data.aws_caller_identity.current.account_id}"
   force_destroy = false
 
   # Block Public Access and bucket-owner-enforced ownership (ACLs disabled).
