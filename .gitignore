@@ -1,29 +1,37 @@
-# dependencies
-/node_modules
-
-# testing
-/coverage
-
-# production
-/build
-
-# misc
-.DS_Store
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# Compiled files
-*.tfstate
-*.tfstate.backup
-
-# Module directory
+# Terraform
 .terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
 
-#Ansible
-*.retry
+# Environment-specific inputs (examples are committed as *.example)
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+backend.hcl
+*.backend.hcl
+
+# Scanner output
+*.sarif
+results.json
+
+# Claude / Anthropic tooling
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
