@@ -165,6 +165,28 @@ protocol and health check to HTTPS.
 | `log_retention_days` | Default 365; lower it for non-production |
 | Tags | `Project`, `Environment`, `ManagedBy`, plus anything in `tags`, are applied to every resource and propagated to tasks for cost allocation |
 
+## Estimated monthly cost
+
+On-demand list prices checked December 2026, before taxes, credits and
+Savings Plans, at low traffic (about 5M requests a month in prod):
+
+| Scenario | us-west-2 | GovCloud (us-gov-west-1) |
+|----------|-----------|--------------------------|
+| Prod defaults (3 AZs, NAT per AZ, 8 interface endpoints, 2 tasks, 2 cache nodes) | ~$432 | ~$468 |
+| Dev (2 AZs, one NAT, no interface endpoints, 1 of 2 tasks on Spot) | ~$147 | ~$166 |
+
+Fixed hourly charges make up most of the cost at low traffic. The largest
+lines in prod are the interface endpoints (8 x 3 AZs, about $175), the NAT
+gateways (about $99), the cache (about $37) and Fargate (about $36). Public
+IPv4 addresses on the ALB and NAT gateways add about $22. Usage-driven
+charges (LCUs, NAT and endpoint data, logs, egress) grow with traffic.
+
+Some GovCloud rates (interface endpoints, ElastiCache, WAF, CloudWatch,
+data transfer) couldn't be verified and use the commercial rate, so treat
+the GovCloud figures as a lower bound. AWS WAF switches to $0.01 per protected
+resource-hour plus requests on February 1, 2027. Re-check rates in the
+[AWS Pricing Calculator](https://calculator.aws/) before you budget.
+
 ## Upstream modules
 
 The child modules are built on [terraform-aws-modules](https://github.com/terraform-aws-modules)
