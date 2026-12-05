@@ -1,0 +1,13 @@
+# Checkov configuration. Per-resource suppressions live next to the code they
+# apply to, each with a written justification (#checkov:skip=ID:reason).
+framework:
+  - terraform
+  - github_actions
+  - secrets
+compact: true
+quiet: true
+skip-check:
+  # Registry modules are pinned to exact versions. CKV_TF_1 requires git
+  # sources pinned to a commit hash, which would mean giving up the Terraform
+  # Registry. Decision recorded in README > Modules.
+  - CKV_TF_1

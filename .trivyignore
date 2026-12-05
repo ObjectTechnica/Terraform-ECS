@@ -1,0 +1,14 @@
+# Trivy config-scan suppressions. One ID per line, each with a reason,
+# mirroring the #checkov:skip justifications in the code.
+
+# Internet-facing ALB is the purpose of this stack. Set alb_internal = true
+# and narrow alb_ingress_cidrs for private apps.
+AVD-AWS-0053
+
+# ALB security group accepts 80/443 from alb_ingress_cidrs (default
+# 0.0.0.0/0 for a public web app). Port 80 only redirects to HTTPS.
+AVD-AWS-0107
+
+# Tasks and Managed Instances egress on 443 only, to reach ECR and AWS APIs
+# through NAT when an interface endpoint isn't deployed.
+AVD-AWS-0104

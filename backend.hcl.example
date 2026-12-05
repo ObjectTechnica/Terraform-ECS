@@ -1,0 +1,10 @@
+# Copy to backend.hcl (gitignored) and run:
+#   terraform init -backend-config=backend.hcl
+#
+# The state bucket should have versioning, default SSE-KMS encryption,
+# Block Public Access, and a TLS-only bucket policy.
+bucket            = "example-terraform-state-bucket"
+key               = "terraform-ecs/dev/terraform.tfstate"
+region            = "us-west-2"
+kms_key_id        = "arn:aws:kms:us-west-2:111111111111:key/00000000-0000-0000-0000-000000000000"
+use_fips_endpoint = true

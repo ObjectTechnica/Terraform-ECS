@@ -1,0 +1,32 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+
+project     = "objecttechnica"
+environment = "dev"
+region      = "us-west-2" # or us-gov-west-1 / us-gov-east-1
+
+allowed_account_ids = ["111111111111"]
+
+# Required
+certificate_arn = "arn:aws:acm:us-west-2:111111111111:certificate/00000000-0000-0000-0000-000000000000"
+container_image = "111111111111.dkr.ecr.us-west-2.amazonaws.com/app@sha256:<digest>"
+container_port  = 8080
+
+# Optional DNS alias
+# route53_zone_id = "Z0123456789ABCDEFGHIJ"
+# domain_name     = "app.example.com"
+
+# Cost levers for non-production
+# single_nat_gateway             = true
+# fargate_spot_weight            = 50
+# enable_vpc_interface_endpoints = false
+# alb_deletion_protection        = false
+
+# Secrets: env var name -> Secrets Manager / SSM SecureString ARN
+# container_secrets = {
+#   DB_PASSWORD = "arn:aws:secretsmanager:us-west-2:111111111111:secret:app/db-AbCdEf"
+# }
+
+tags = {
+  Owner      = "platform-team"
+  CostCenter = "1234"
+}
